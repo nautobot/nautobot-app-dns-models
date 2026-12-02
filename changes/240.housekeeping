@@ -1,1 +1,1 @@
-Add utility to create example objects for testing, development, or demonstration.
+Added example data covering every DNS Models object type to `invoke generate-test-data`.

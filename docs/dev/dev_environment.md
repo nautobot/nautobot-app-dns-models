@@ -299,31 +299,41 @@ This will safely shut down all of your running Docker containers for this projec
 !!! warning
 	If you're wanting to reset the database and configuration settings, you can use the `invoke destroy` command, but **you will lose any data stored in those containers**, so make sure that is what you want to do.
 
+### Invoke - Generate Test Data
 
-### Invoke - Create Example DNS Model Objects
+`invoke generate-test-data` runs the `generate_nautobot_dns_models_test_data` management command, which fills Nautobot with a small, coherent DNS estate for one organization, Example Corp. It uses every model in the app:
 
-Adds 4 zones worth of DNS Model objects and prerequisite core objects.
+| Area | What is created |
+| --- | --- |
+| DNS views | `Internal`, scoped to the internal prefixes, and `External`, for everyone else. `example.com` exists in both, with different answers (split-horizon DNS). |
+| Zones and records | Public `example.com` with name servers, web, mail (MX, SPF and DMARC), and SIP (SRV); brand alias `example.net`; lapsed, disabled `example.org`; internal `example.com` with Active Directory SRV records and a disabled record. Every record type is used. |
+| Delegation | `example.com` delegates `apps.example.com`, with an in-domain name server and its glue, and a sibling-domain name server. `apps.example.com` exists, so its parent zone is derived automatically. |
+| Reverse zones | An `in-addr.arpa` and an `ip6.arpa` zone per view. PTR records are entered by hand, except in `apps.example.com`, which creates them automatically (`auto_create_ptr`). |
+| Catalog zones | `catalog.invalid` in each view, listing the zones that view's secondary name servers serve. |
+| Registrations | `example.com`, `example.net` and `example.org` across two registrars. `example.org` has expired without auto renewal, for the **Auto Renew Domains** job to mark as Expired. |
+| Forwarding | In the `Internal` view, internet names (`.`) go to public resolvers, and `partner.example` to the partner's resolver, an IPAM IP address. |
+| Core objects | The `Example Corp` tenant, four prefixes, and the IP addresses the records and forwarders use. |
+
+Every object is validated as it is created. The command is safe to run more than once: objects that already exist are reused, not duplicated or changed.
 
 ```bash
-invoke add-example-data
+invoke generate-test-data
 
 [...]
 
-  [exists ] NSRecord @ -> ns1.contoso.io.
-  [exists ] ARecord www -> 10.40.0.10
-  [exists ] ARecord app -> 10.40.0.20
-  [exists ] AAAARecord www -> 2001:db8:abcd:42::10
-  [exists ] CNAMERecord docs -> www.contoso.io
-  [exists ] MXRecord @ -> mail.contoso.io (pref 10)
-  [exists ] TXTRecord @ (SPF)
-  [exists ] SRVRecord _sip._tcp -> sip.contoso.io:5060
-  [exists ] PTRRecord 10 -> www.contoso.io
->>> >>> >>> >>> 
-Done. 0 object(s) created, 77 already existed (77 total).
->>> 
-now exiting InteractiveConsole...
+Forwarders and forwarding rules:
+  [exists ] DNS Forwarder Quad9
+  [exists ] DNS Forwarder Cloudflare
+  [exists ] IP Address 10.10.255.53
+  [exists ] DNS Forwarder Partner resolver
+  [exists ] DNS Forwarding Rule . (Internal) -> Quad9, Cloudflare
+  [exists ] DNS Forwarding Rule partner.example (Internal) -> Partner resolver
 
+0 object(s) created, 111 already existed (111 total). Automatically created PTR records are not counted.
+Database default populated with app data successfully!
 ```
+
+Pass `--flush` to delete the example data before generating it again. It also deletes every IP address in the example prefixes.
 
 ### Real-Time Updates? How Cool!
 
