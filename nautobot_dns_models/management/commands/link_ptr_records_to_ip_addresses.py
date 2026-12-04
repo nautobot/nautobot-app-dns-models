@@ -65,7 +65,11 @@ class Command(BaseCommand):
                 unparseable.append(ptr_record)
                 continue
 
-            candidates = list(IPAddress.objects.filter(host=str(ip_value)).select_related("parent__namespace"))
+            candidates = list(
+                IPAddress.objects.filter(host=str(ip_value))
+                .select_related("parent__namespace")
+                .order_by("parent__namespace")
+            )
             if not candidates:
                 no_match.append((ptr_record, ip_value))
             elif len(candidates) > 1:
