@@ -7,7 +7,9 @@ from nautobot.apps.testing import TestCase
 from nautobot.extras.models import Status
 from nautobot.ipam.models import IPAddress, Namespace, Prefix
 
+from nautobot_dns_models.choices import DNSZoneTypeChoices
 from nautobot_dns_models.models import DNSZone, PTRRecord
+from nautobot_dns_models.tests.fixtures import create_zone
 
 
 class LinkPTRRecordsToIPAddressesTestCase(TestCase):
@@ -109,3 +111,14 @@ class LinkPTRRecordsToIPAddressesTestCase(TestCase):
 
         self.assertEqual(ptr_apex.ip_address, ip_4)
         self.assertIn("4.0.0.10.in-addr.arpa (host4.example.com) -> 10.0.0.4/32 [Global]", output)
+
+    def test_catalog_zone_ptr_records_are_skipped(self):
+        """The PTR records a catalog zone publishes for its members are not evaluated."""
+        catalog_zone = create_zone("catalog.example", type=DNSZoneTypeChoices.TYPE_CATALOG)
+        create_zone("member.example", catalog_zone=catalog_zone)
+        self.assertTrue(PTRRecord.objects.filter(zone=catalog_zone).exists())
+
+        output = self._call("--zone", catalog_zone.name)
+
+        self.assertNotIn("catalog.example", output)
+        self.assertIn("Summary: 0 to link, 0 ambiguous, 0 without a match, 0 unparseable.", output)

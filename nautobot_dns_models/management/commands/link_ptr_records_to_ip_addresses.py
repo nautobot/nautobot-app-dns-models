@@ -5,6 +5,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from nautobot.ipam.models import IPAddress
 
+from nautobot_dns_models.choices import DNSZoneTypeChoices
 from nautobot_dns_models.models import PTRRecord
 from nautobot_dns_models.utils import owner_fqdn, reverse_pointer_to_ip
 
@@ -45,7 +46,12 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         """Entry point to the management command."""
-        ptr_records = PTRRecord.objects.select_related("zone", "ip_address").order_by("zone__name", "name")
+        # PTR records in a catalog zone name its member zones (RFC 9432 §4.1), not IP addresses.
+        ptr_records = (
+            PTRRecord.objects.exclude(zone__type=DNSZoneTypeChoices.TYPE_CATALOG)
+            .select_related("zone", "ip_address")
+            .order_by("zone__name", "name")
+        )
         if not options["relink"]:
             ptr_records = ptr_records.filter(ip_address__isnull=True)
         if options["zones"]:

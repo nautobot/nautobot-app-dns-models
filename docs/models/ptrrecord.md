@@ -17,7 +17,7 @@ PTR records on the IP Address detail page are those linked through `ip_address`.
 
 ## Linking Existing PTR Records
 
-PTR records created before the `ip_address` field existed are not linked to an IP Address. The `link_ptr_records_to_ip_addresses` management command parses each unlinked PTR record's fully qualified name to an IP address and links it when exactly one matching IP Address exists in Nautobot.
+PTR records created before the `ip_address` field existed are not linked to an IP Address. The `link_ptr_records_to_ip_addresses` management command parses each unlinked PTR record's fully qualified name to an IP address and links it when exactly one matching IP Address exists in Nautobot. PTR records in catalog zones are skipped, because they name member zones rather than IP addresses.
 
 By default the command is a dry run. It lists the proposed links and the records it cannot link: records whose IP Address exists in multiple Namespaces, records with no matching IP Address, and records whose names are not full reverse pointers. Review the output, then run it again with `--commit` to apply the links.
 
