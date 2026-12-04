@@ -262,10 +262,17 @@ def create_auto_ptr_record(record):
     # RFC 1035 §3.3.12: PTR RDATA (PTRDNAME) is the FQDN of the forward name.
     # Creating a PTR record for A record www in example.com, this should be `www.example.com`
     forward_fqdn = f"{record.name}.{record.zone.name}"
-    if PTRRecord.objects.filter(name=relative_name, zone=reverse_zone).exists():
+    existing = PTRRecord.objects.filter(name=relative_name, zone=reverse_zone).first()
+    if existing is not None:
+        # Link a pre-existing, unlinked PTR to this IP rather than creating a duplicate.
+        if existing.ip_address_id is None:
+            existing.ip_address = record.ip_address
+            existing.validated_save()
         return
 
-    PTRRecord(name=relative_name, ptrdname=forward_fqdn, zone=reverse_zone).validated_save()
+    PTRRecord(
+        name=relative_name, ptrdname=forward_fqdn, zone=reverse_zone, ip_address=record.ip_address
+    ).validated_save()
 
 
 def delete_member_ptr_records(member_ptr_records):
@@ -1418,6 +1425,15 @@ class PTRRecord(DNSRecord):
     ptrdname = models.CharField(
         max_length=200, help_text="A domain name that points to some location in the domain name space."
     )
+    ip_address = models.ForeignKey(
+        to="ipam.IPAddress",
+        on_delete=models.SET_NULL,
+        related_name="ptr_records",
+        blank=True,
+        null=True,
+        help_text="IP address this PTR record resolves.",
+        verbose_name="IP Address",
+    )
 
     class Meta:
         """Meta attributes for PTRRecord."""
@@ -1429,6 +1445,26 @@ class PTRRecord(DNSRecord):
     def __str__(self):
         """String representation of PTRRecord."""
         return self.ptrdname
+
+    def clean(self):
+        """Validate that the linked IP address matches the record's reverse pointer name, if enforcement is enabled."""
+        super().clean()
+
+        enforce = getattr(constance_config, "nautobot_dns_models__PTR_IP_ADDRESS_MATCH_ENFORCED", False)
+        if not enforce or self.ip_address_id is None:
+            return
+
+        expected = ipaddress_address(self.ip_address.host, "reverse_pointer")
+        actual = owner_fqdn(self.name, self.zone.name)
+        if dns_name_key(actual) != expected:
+            raise ValidationError(
+                {
+                    "ip_address": (
+                        f"PTR record name '{actual}' does not match the reverse pointer '{expected}' "
+                        f"of IP address {self.ip_address}."
+                    )
+                }
+            )
 
 
 @extras_features(

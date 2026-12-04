@@ -1,5 +1,6 @@
 """Utility functions for Nautobot DNS Models."""
 
+import ipaddress
 from collections.abc import Iterable, Iterator
 
 from django.db.models import Count
@@ -122,3 +123,23 @@ def relative_owner_name(fqdn_key: str, zone_key: str) -> str:
     if fqdn_key == zone_key:
         return "@"
     return fqdn_key[: -(len(zone_key) + 1)]
+
+
+def reverse_pointer_to_ip(fqdn: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Return the IP address encoded in a full reverse pointer name, otherwise None.
+
+    Only fully specified names are parsed: 4 octets under `in-addr.arpa` (RFC 1035 §3.5)
+    or 32 nibbles under `ip6.arpa` (RFC 3596 §2.5).
+    """
+    labels = dns_name_key(fqdn).split(".")
+    try:
+        if labels[-2:] == ["in-addr", "arpa"] and len(labels) == 6:
+            return ipaddress.IPv4Address(".".join(reversed(labels[:4])))
+        if labels[-2:] == ["ip6", "arpa"] and len(labels) == 34:
+            nibbles = labels[:32]
+            if not all(len(nibble) == 1 for nibble in nibbles):
+                return None
+            return ipaddress.IPv6Address(int("".join(reversed(nibbles)), 16))
+    except ValueError:
+        return None
+    return None
