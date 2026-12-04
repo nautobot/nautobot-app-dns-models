@@ -5,12 +5,15 @@ from io import StringIO
 from django.apps import apps
 from django.core.management import CommandError, call_command
 from nautobot.apps.testing import TestCase
+from nautobot.extras.models import Status
+from nautobot.ipam.models import IPAddress, Namespace, Prefix
 
 from nautobot_dns_models.choices import DNSZoneTypeChoices
 from nautobot_dns_models.management.commands.generate_nautobot_dns_models_test_data import (
     EXTERNAL,
     INTERNAL,
     RECORD_MODELS,
+    TENANT,
     VIEWS,
 )
 from nautobot_dns_models.models import (
@@ -88,13 +91,25 @@ class GenerateTestDataTestCase(TestCase):
     def test_ptr_records_created_automatically(self):
         self.assertTrue(PTRRecord.objects.filter(ptrdname="api.apps.example.com").exists())
 
+    def test_ip_addresses_have_host_masks(self):
+        ip_addresses = IPAddress.objects.filter(tenant__name=TENANT)
+
+        self.assertTrue(ip_addresses.exists())
+        for ip_address in ip_addresses:
+            with self.subTest(ip_address=str(ip_address)):
+                self.assertEqual(ip_address.mask_length, 32 if ip_address.ip_version == 4 else 128)
+
+    def test_default_output_is_one_line_per_section(self):
+        self.assertIn("Zone example.net (External): ", self.output)
+        self.assertNotIn("[created]", self.output)
+
     def test_rerun_creates_nothing(self):
         self.assertIn("\n0 object(s) created", _run())
 
     def test_flush_regenerates(self):
         DNSZone.objects.filter(name="example.net").update(description="changed")
 
-        output = _run("--flush")
+        output = _run("--flush", "--verbosity", "2")
 
         self.assertIn("[created] DNS Zone example.net (External)", output)
         self.assertEqual(
@@ -104,3 +119,29 @@ class GenerateTestDataTestCase(TestCase):
     def test_other_database_refused(self):
         with self.assertRaises(CommandError):
             _run("--database", "other")
+
+    def _add_user_ip_address(self, address):
+        """Add an IP address that is not example data, inside an example prefix."""
+        return IPAddress.objects.create(
+            address=address, status=Status.objects.get(name="Active"), namespace=Namespace.objects.get(name="Global")
+        )
+
+    def test_flush_leaves_data_outside_the_example_tenant(self):
+        Prefix.objects.create(
+            prefix="10.0.0.0/8", namespace=Namespace.objects.get(name="Global"), status=Status.objects.get(name="Active")
+        )
+        user_ip_address = self._add_user_ip_address("10.10.9.9/32")
+
+        _run("--flush")
+
+        user_ip_address.refresh_from_db()
+        self.assertEqual(str(user_ip_address.parent.prefix), "10.10.0.0/16")
+        self.assertEqual(user_ip_address.parent.tenant.name, TENANT)
+
+    def test_flush_stopped_by_dependent_data(self):
+        # With no prefix above 10.10.0.0/16 to move to, this IP address keeps the example prefix from being deleted.
+        self._add_user_ip_address("10.10.9.9/32")
+
+        with self.assertRaisesRegex(CommandError, "Nothing was flushed"):
+            _run("--flush")
+        self.assertTrue(DNSZone.objects.filter(name="example.net").exists())

@@ -314,26 +314,26 @@ This will safely shut down all of your running Docker containers for this projec
 | Forwarding | In the `Internal` view, internet names (`.`) go to public resolvers, and `partner.example` to the partner's resolver, an IPAM IP address. |
 | Core objects | The `Example Corp` tenant, four prefixes, and the IP addresses the records and forwarders use. |
 
-Every object is validated as it is created. The command is safe to run more than once: objects that already exist are reused, not duplicated or changed.
+Every object is validated as it is created. The command is safe to run more than once: objects that already exist are reused, not duplicated or changed. It prints one line per section:
 
 ```bash
 invoke generate-test-data
 
+Tenancy and IPAM: 5 created, 0 existing
+DNS views: 2 created, 0 existing
+Zone catalog.invalid (External): 1 created, 0 existing
+Zone 2.0.192.in-addr.arpa (External): 8 created, 0 existing
 [...]
+Registrars and registrations: 6 created, 0 existing
+Forwarders and forwarding rules: 6 created, 0 existing
 
-Forwarders and forwarding rules:
-  [exists ] DNS Forwarder Quad9
-  [exists ] DNS Forwarder Cloudflare
-  [exists ] IP Address 10.10.255.53
-  [exists ] DNS Forwarder Partner resolver
-  [exists ] DNS Forwarding Rule . (Internal) -> Quad9, Cloudflare
-  [exists ] DNS Forwarding Rule partner.example (Internal) -> Partner resolver
-
-0 object(s) created, 111 already existed (111 total). Automatically created PTR records are not counted.
+108 object(s) created, 3 already existed (111 total). Automatically created PTR records are not counted.
 Database default populated with app data successfully!
 ```
 
-Pass `--flush` to delete the example data before generating it again. It also deletes every IP address in the example prefixes.
+To list each object instead, run the management command with `--verbosity 2`.
+
+Pass `--flush` to delete the example data before generating it again. Prefixes and IP addresses are deleted only while they still belong to the `Example Corp` tenant. Data you add to the example data, or change, is yours to clean up: if it depends on the example data, for example an IP address of your own inside an example prefix with no larger prefix to move to, the flush stops and deletes nothing.
 
 ### Real-Time Updates? How Cool!
 

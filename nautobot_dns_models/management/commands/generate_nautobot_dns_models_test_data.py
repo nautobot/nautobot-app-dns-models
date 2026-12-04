@@ -1,28 +1,16 @@
-"""Generate test data for the Nautobot DNS Models app.
+"""Generate example data for the Nautobot DNS Models app: a small DNS estate for Example Corp that uses every model.
 
-Builds a small, coherent DNS estate for one organization, Example Corp, that uses every model in the app:
-
-- Split-horizon DNS: `example.com` exists in an Internal view (scoped to the internal prefixes) and an External view,
-  with different answers in each.
-- External: `example.com` delegates `apps.example.com` to the platform team, with an in-domain name server and its
-  glue, and a sibling-domain name server. `example.net` is a brand alias and `example.org` a lapsed legacy domain.
-  All three are registered, across two registrars.
-- Reverse zones for every prefix, with PTR records entered by hand, and auto-created by `apps.example.com`.
-- One RFC 9432 catalog zone per view, listing the zones that view's secondary servers serve.
-- Forwarding rules in the Internal view: internet names go to public resolvers, a partner domain to the partner's.
-
-Names and addresses come from the ranges reserved for documentation (RFC 2606, RFC 3849, RFC 5737), except the
-internal 10.10.0.0/16 network and the public resolvers. Safe to run repeatedly: existing objects are reused, not
-duplicated or changed.
+What it creates is described in the development environment docs (`docs/dev/dev_environment.md`).
 """
 
 import ipaddress
+from contextlib import contextmanager
 from datetime import date
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DEFAULT_DB_ALIAS, transaction
-from django.db.models import Q
+from django.db.models import ProtectedError
 from nautobot.extras.models import Status
 from nautobot.ipam.choices import PrefixTypeChoices
 from nautobot.ipam.models import IPAddress, Namespace, Prefix
@@ -331,6 +319,17 @@ class Command(BaseCommand):
 
     help = __doc__
 
+    def __init__(self, *args, **kwargs):
+        """Declare the state that `handle` and `_generate_static_data` fill in."""
+        super().__init__(*args, **kwargs)
+        self._verbosity = 1
+        self._results = []
+        self._status = None
+        self._tenant = None
+        self._prefixes = {}
+        self._views = {}
+        self._catalogs = {}
+
     def add_arguments(self, parser):
         """Add command line arguments."""
         parser.add_argument(
@@ -341,14 +340,29 @@ class Command(BaseCommand):
         parser.add_argument(
             "--flush",
             action="store_true",
-            help="Delete the example data, including every IP address in the example prefixes, before generating it.",
+            help=(
+                "Delete the example data before generating it. Prefixes and IP addresses are deleted only while they "
+                f'still belong to the "{TENANT}" tenant.'
+            ),
         )
 
+    @contextmanager
+    def _section(self, title):
+        """Report the objects looked up inside the block under `title`: one by one at verbosity 2, as counts at 1."""
+        if self._verbosity >= 2:
+            self.stdout.write(f"\n{title}:")
+        start = len(self._results)
+        yield
+        if self._verbosity == 1:
+            created = sum(self._results[start:])
+            self.stdout.write(f"{title}: {created} created, {len(self._results) - start - created} existing")
+
     def _report(self, label, created):
-        """Echo whether an object was created or already present, and tally it."""
-        state = self.style.SUCCESS("created") if created else "exists "
-        self.stdout.write(f"  [{state}] {label}")
+        """Tally whether an object was created or already present, and name it at verbosity 2."""
         self._results.append(created)
+        if self._verbosity >= 2:
+            state = self.style.SUCCESS("created") if created else "exists "
+            self.stdout.write(f"  [{state}] {label}")
 
     def _get_or_create(self, model, label, lookup, defaults=None):
         """Return the object matching `lookup`, creating and validating it with `defaults` if it does not exist."""
@@ -360,40 +374,18 @@ class Command(BaseCommand):
         self._report(label, created)
         return obj
 
-    def _prefix(self, prefix_str):
-        """Return the example Prefix `prefix_str`, creating it if needed."""
-        network, length = prefix_str.split("/")
-        prefix = Prefix.objects.filter(network=network, prefix_length=int(length), namespace=self._namespace).first()
-        created = prefix is None
-        if created:
-            prefix = Prefix(
-                prefix=prefix_str,
-                namespace=self._namespace,
-                status=self._status,
-                type=PrefixTypeChoices.TYPE_NETWORK,
-                tenant=self._tenant,
-                description=PREFIXES[prefix_str],
-            )
-            prefix.validated_save()
-        self._report(f"Prefix {prefix_str}", created)
-        return prefix
-
     def _ip_address(self, host, dns_name):
-        """Return the IP Address `host`, creating it with `dns_name` if needed."""
-        ip_address = IPAddress.objects.filter(host=host, parent__namespace=self._namespace).first()
-        created = ip_address is None
-        if created:
-            mask = 32 if ipaddress.ip_address(host).version == 4 else 128
-            ip_address = IPAddress(
-                address=f"{host}/{mask}",
-                namespace=self._namespace,
-                status=self._status,
-                tenant=self._tenant,
-                dns_name=dns_name,
-            )
-            ip_address.validated_save()
-        self._report(f"IP Address {host}", created)
-        return ip_address
+        """Return the IP Address `host`, as a /32 or /128 in its example prefix, creating it with `dns_name` if needed."""
+        address = ipaddress.ip_interface(host)  # A bare address gets a host mask: /32 for IPv4, /128 for IPv6.
+        parent = next(
+            prefix for prefix_str, prefix in self._prefixes.items() if address.ip in ipaddress.ip_network(prefix_str)
+        )
+        return self._get_or_create(
+            IPAddress,
+            f"IP Address {address}",
+            {"address": str(address), "parent": parent},
+            {"status": self._status, "tenant": self._tenant, "dns_name": dns_name},
+        )
 
     def _zone(self, spec):
         """Return the zone described by `spec`, creating it if needed."""
@@ -441,7 +433,6 @@ class Command(BaseCommand):
 
     def _generate_registrations(self):
         """Create the registrars, and the registrations of the External view's zones."""
-        self.stdout.write("\nRegistrars and registrations:")
         # A Status can only be assigned to a model whose content type it lists, and "Active" does not list
         # DNSRegistration out of the box.
         registration_content_type = ContentType.objects.get_for_model(DNSRegistration)
@@ -465,7 +456,6 @@ class Command(BaseCommand):
 
     def _generate_forwarding(self):
         """Create the forwarders, and the forwarding rules that use them."""
-        self.stdout.write("\nForwarders and forwarding rules:")
         forwarders = {}
         for name, fields in FORWARDERS.items():
             fields = dict(fields)
@@ -483,51 +473,64 @@ class Command(BaseCommand):
 
     def _generate_static_data(self):
         """Generate static data required for test cases."""
-        self._results = []  # pylint: disable=attribute-defined-outside-init
-        self._status = Status.objects.get(name="Active")  # pylint: disable=attribute-defined-outside-init
-        self._namespace = Namespace.objects.get(name="Global")  # pylint: disable=attribute-defined-outside-init
-        self._catalogs = {}  # pylint: disable=attribute-defined-outside-init
+        self._status = Status.objects.get(name="Active")
+        namespace = Namespace.objects.get(name="Global")
 
-        self.stdout.write("Tenancy and IPAM:")
-        self._tenant = self._get_or_create(  # pylint: disable=attribute-defined-outside-init
-            Tenant, f"Tenant {TENANT}", {"name": TENANT}
-        )
-        prefixes = {prefix_str: self._prefix(prefix_str) for prefix_str in PREFIXES}
-
-        self.stdout.write("\nDNS views:")
-        self._views = {}  # pylint: disable=attribute-defined-outside-init
-        for name, spec in VIEWS.items():
-            view = self._get_or_create(
-                DNSView, f"DNS View {name}", {"name": name}, {"description": spec["description"]}
-            )
-            view.prefixes.add(*(prefixes[prefix_str] for prefix_str in spec["prefixes"]))
-            self._views[name] = view
-
-        for spec in ZONES:
-            self.stdout.write(f"\nZone {spec['name']} ({spec['view']}):")
-            zone = self._zone(spec)
-            for record_spec in spec.get("records", []):
-                self._dns_record(zone, record_spec)
-            for name, description in spec.get("delegations", []):
-                self._get_or_create(
-                    DNSDelegation,
-                    f"DNS Delegation {name}.{zone.name}",
-                    {"zone": zone, "name": name},
-                    {"description": description},
+        with self._section("Tenancy and IPAM"):
+            self._tenant = self._get_or_create(Tenant, f"Tenant {TENANT}", {"name": TENANT})
+            for prefix_str, description in PREFIXES.items():
+                self._prefixes[prefix_str] = self._get_or_create(
+                    Prefix,
+                    f"Prefix {prefix_str}",
+                    {"prefix": prefix_str, "namespace": namespace},
+                    {
+                        "status": self._status,
+                        "type": PrefixTypeChoices.TYPE_NETWORK,
+                        "tenant": self._tenant,
+                        "description": description,
+                    },
                 )
 
-        self._generate_registrations()
-        self._generate_forwarding()
+        with self._section("DNS views"):
+            for name, spec in VIEWS.items():
+                view = self._get_or_create(
+                    DNSView, f"DNS View {name}", {"name": name}, {"description": spec["description"]}
+                )
+                view.prefixes.add(*(self._prefixes[prefix_str] for prefix_str in spec["prefixes"]))
+                self._views[name] = view
 
-        created_count = sum(self._results)
-        self.stdout.write(
-            f"\n{created_count} object(s) created, {len(self._results) - created_count} already existed "
-            f"({len(self._results)} total). Automatically created PTR records are not counted."
-        )
+        for spec in ZONES:
+            with self._section(f"Zone {spec['name']} ({spec['view']})"):
+                zone = self._zone(spec)
+                for record_spec in spec.get("records", []):
+                    self._dns_record(zone, record_spec)
+                for name, description in spec.get("delegations", []):
+                    self._get_or_create(
+                        DNSDelegation,
+                        f"DNS Delegation {name}.{zone.name}",
+                        {"zone": zone, "name": name},
+                        {"description": description},
+                    )
+
+        with self._section("Registrars and registrations"):
+            self._generate_registrations()
+        with self._section("Forwarders and forwarding rules"):
+            self._generate_forwarding()
+
+        if self._verbosity >= 1:
+            created_count = sum(self._results)
+            self.stdout.write(
+                f"\n{created_count} object(s) created, {len(self._results) - created_count} already existed "
+                f"({len(self._results)} total). Automatically created PTR records are not counted."
+            )
 
     @staticmethod
     def _flush_static_data():
-        """Delete the objects created by `_generate_static_data`, each before the objects it protects."""
+        """Delete the example data, each object before the objects it protects.
+
+        Prefixes and IP addresses are found by the example tenant, so any that were moved to another tenant are left in
+        place. Data added that depends on the example data stops the flush with a `ProtectedError`.
+        """
         views = DNSView.objects.filter(name__in=VIEWS)
         zones = DNSZone.objects.filter(dns_view__in=views)
 
@@ -544,13 +547,8 @@ class Command(BaseCommand):
         zones.delete()
         views.delete()
 
-        prefix_filter = Q(pk__in=[])
-        for prefix_str in PREFIXES:
-            network, length = prefix_str.split("/")
-            prefix_filter |= Q(network=network, prefix_length=int(length), namespace__name="Global")
-        prefixes = Prefix.objects.filter(prefix_filter)
-        IPAddress.objects.filter(parent__in=prefixes).delete()
-        prefixes.delete()
+        IPAddress.objects.filter(tenant__name=TENANT).delete()
+        Prefix.objects.filter(tenant__name=TENANT).delete()
         Tenant.objects.filter(name=TENANT).delete()
 
     def handle(self, *args, **options):
@@ -559,11 +557,20 @@ class Command(BaseCommand):
         if database != DEFAULT_DB_ALIAS:
             # Model saves (zone hierarchy, catalog records, automatic PTR records) write through the default database.
             raise CommandError(f'Only the "{DEFAULT_DB_ALIAS}" database is supported; got "{database}".')
+        self._verbosity = options["verbosity"]
 
         with transaction.atomic():
             if options["flush"]:
-                self.stdout.write("Flushing existing Nautobot DNS Models test data...")
-                self._flush_static_data()
+                if self._verbosity >= 1:
+                    self.stdout.write("Flushing existing Nautobot DNS Models test data...")
+                try:
+                    self._flush_static_data()
+                except ProtectedError as err:
+                    raise CommandError(
+                        f"Nothing was flushed, because data outside the example data depends on it: {err.args[0]} "
+                        "Delete or change that data, then run the command again."
+                    ) from err
             self._generate_static_data()
 
-        self.stdout.write(self.style.SUCCESS(f"Database {database} populated with app data successfully!"))
+        if self._verbosity >= 1:
+            self.stdout.write(self.style.SUCCESS(f"Database {database} populated with app data successfully!"))
