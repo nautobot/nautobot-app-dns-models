@@ -224,6 +224,7 @@ class DNSZoneTable(CatalogActionsTableMixin, BaseTable):
             "catalog_zone",
             "member_label",
             "enabled",
+            "auto_create_ptr",
             "ttl",
             "filename",
             "description",
@@ -234,7 +235,6 @@ class DNSZoneTable(CatalogActionsTableMixin, BaseTable):
             "soa_serial",
             "soa_minimum",
             "tenant",
-            "auto_create_ptr",
             "actions",
         )
 

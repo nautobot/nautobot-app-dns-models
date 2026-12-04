@@ -437,6 +437,11 @@ class DNSZone(DNSModel):
     """Model for DNS SOA Records. An SOA Record defines a DNS Zone."""
 
     name = models.CharField(max_length=200, help_text="FQDN of the Zone, w/ TLD. e.g example.com")
+    auto_create_ptr = models.BooleanField(
+        default=False,
+        help_text="Automatically create PTR records when A/AAAA records are created in this zone.",
+        verbose_name="Auto-create PTR Records",
+    )
     type = models.CharField(
         max_length=50,
         choices=DNSZoneTypeChoices,
@@ -533,11 +538,6 @@ class DNSZone(DNSModel):
         related_name="dns_zones",
         blank=True,
         null=True,
-    )
-    auto_create_ptr = models.BooleanField(
-        default=False,
-        help_text="Automatically create PTR records when A/AAAA records are created in this zone.",
-        verbose_name="Auto-create PTR Records",
     )
 
     objects = BaseManager.from_queryset(DNSZoneQuerySet)()
