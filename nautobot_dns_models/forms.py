@@ -1054,11 +1054,6 @@ class PTRRecordBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
     """PTRRecord bulk edit form."""
 
     pk = forms.ModelMultipleChoiceField(queryset=models.PTRRecord.objects.all(), widget=forms.MultipleHiddenInput)
-    ip_address = DynamicModelChoiceField(
-        queryset=IPAddress.objects.all(),
-        required=False,
-        label="IP Address",
-    )
     description = forms.CharField(required=False)
     enabled = forms.NullBooleanField(required=False, widget=BulkEditNullBooleanSelect)
 
@@ -1066,7 +1061,6 @@ class PTRRecordBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
         """Meta attributes."""
 
         nullable_fields = [
-            "ip_address",
             "description",
         ]
 
