@@ -11,7 +11,7 @@ The PTR Record model represents a Pointer record in DNS. PTR records are used fo
 - `ptrdname` (string): Domain name that the record points to.
 - `ip_address` (IPAddress, optional): The IP Address this record resolves. An IP Address may be linked to many PTR records, and a PTR record may be linked to at most one IP Address. Deleting the IP Address leaves the PTR record in place and clears this field.
 
-When `PTR_IP_ADDRESS_MATCH_ENFORCED` is enabled (the default), the record's fully qualified name (`name` + `zone`) must equal the reverse pointer of the linked IP Address. See [Installing the App in Nautobot](../admin/install.md) for details.
+When `PTR_IP_ADDRESS_MATCH_ENFORCED` is enabled (it is disabled by default), the record's fully qualified name (`name` + `zone`) must equal the reverse pointer of the linked IP Address. See [Installing the App in Nautobot](../admin/install.md) for details.
 
 PTR records on the IP Address detail page are those linked through `ip_address`.
 
