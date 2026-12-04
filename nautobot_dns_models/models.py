@@ -5,8 +5,6 @@ import base64
 import hashlib
 import uuid
 
-import ipaddress
-
 from constance import config as constance_config
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, validate_email
@@ -239,32 +237,6 @@ def prior_checks_ptr_record_creation(record):
                 )
             }
         )
-
-
-def reverse_pointer_to_ip(fqdn):
-    """Return the IP address encoded in a full reverse pointer name, otherwise None.
-
-    Only fully specified names are parsed: 4 octets under `in-addr.arpa` (RFC 1035 §3.5)
-    or 32 nibbles under `ip6.arpa` (RFC 3596 §2.5).
-    """
-    labels = fqdn.lower().removesuffix(".").split(".")
-    try:
-        if labels[-2:] == ["in-addr", "arpa"] and len(labels) == 6:
-            return ipaddress.IPv4Address(".".join(reversed(labels[:4])))
-        if labels[-2:] == ["ip6", "arpa"] and len(labels) == 34:
-            nibbles = labels[:32]
-            if not all(len(nibble) == 1 for nibble in nibbles):
-                return None
-            hex_value = "".join(reversed(nibbles))
-            return ipaddress.IPv6Address(int(hex_value, 16))
-    except ValueError:
-        return None
-    return None
-
-
-def ptr_record_fqdn(record):
-    """Return the fully qualified owner name of a PTR record (name + zone)."""
-    return f"{record.name}.{record.zone.name}"
 
 
 def create_auto_ptr_record(record):
@@ -1477,17 +1449,14 @@ class PTRRecord(DNSRecord):
     def clean(self):
         """Validate that the linked IP address matches the record's reverse pointer name, if enforcement is enabled."""
         super().clean()
-        self._enforce_ip_address_match_if_enabled()
 
-    def _enforce_ip_address_match_if_enabled(self) -> None:
-        """Ensure name + zone equals the reverse pointer of the linked IP address."""
-        enforce = getattr(constance_config, "nautobot_dns_models__PTR_IP_ADDRESS_MATCH_ENFORCED", True)
+        enforce = getattr(constance_config, "nautobot_dns_models__PTR_IP_ADDRESS_MATCH_ENFORCED", False)
         if not enforce or self.ip_address_id is None:
             return
 
         expected = ipaddress_address(self.ip_address.host, "reverse_pointer")
-        actual = ptr_record_fqdn(self)
-        if actual.lower().removesuffix(".") != expected:
+        actual = owner_fqdn(self.name, self.zone.name)
+        if dns_name_key(actual) != expected:
             raise ValidationError(
                 {
                     "ip_address": (

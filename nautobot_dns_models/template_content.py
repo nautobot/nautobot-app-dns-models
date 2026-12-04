@@ -21,6 +21,7 @@ from nautobot_dns_models.tables import (
     DNSForwarderTable,
     PTRRecordTable,
 )
+from nautobot_dns_models.utils import dns_name_key, relative_owner_name
 
 
 class ForwardDNSRecordsTablePanel(ObjectsTablePanel):
@@ -101,7 +102,7 @@ class ReverseDNSRecordsTablePanel(ObjectsTablePanel):
         # If multiple views contain a matching reverse zone, this will just get the first one.
         reverse_zone = DNSZone.find_reverse_zone_for_ptrdname(reverse_pointer)
         if reverse_zone:
-            autopop_fields["name"] = reverse_pointer.removesuffix(f".{reverse_zone.name}")
+            autopop_fields["name"] = relative_owner_name(reverse_pointer, dns_name_key(reverse_zone.name))
             autopop_fields["zone"] = reverse_zone.id
 
         # Tweak returned ctx

@@ -46,11 +46,11 @@ from nautobot_dns_models.models import (
     rebuild_zone_hierarchy,
     split_txt_character_strings,
     txt_wire_rdata_length,
-    reverse_pointer_to_ip,
 )
 from nautobot_dns_models.querysets import dns_record_models
 from nautobot_dns_models.system_writes import system_write
 from nautobot_dns_models.tests.fixtures import create_zone
+from nautobot_dns_models.utils import reverse_pointer_to_ip
 
 
 # Helper for generating unicode labels of a specific IDNA-encoded length
@@ -834,6 +834,22 @@ class PTRRecordIPAddressTestCase(TestCase):
         )
         ptr_record.validated_save()
         self.assertEqual(ptr_record.ip_address, self.ipv6)
+
+    @override_config(nautobot_dns_models__PTR_IP_ADDRESS_MATCH_ENFORCED=True)
+    def test_apex_ptr_record_accepted_when_enforced(self):
+        """A PTR record named `@` at the apex of a single-address reverse zone matches that address."""
+        host_zone = DNSZone.objects.create(name="1.0.0.10.in-addr.arpa")
+        ptr_record = PTRRecord(name="@", ptrdname="host1.example.com", zone=host_zone, ip_address=self.ipv4)
+        ptr_record.validated_save()
+        self.assertEqual(ptr_record.ip_address, self.ipv4)
+
+    def test_mismatched_ip_address_allowed_by_default(self):
+        """The name check is off unless PTR_IP_ADDRESS_MATCH_ENFORCED is enabled."""
+        ptr_record = PTRRecord(
+            name="1", ptrdname="host1.example.com", zone=self.reverse_zone, ip_address=self.ipv4_other
+        )
+        ptr_record.validated_save()
+        self.assertEqual(ptr_record.ip_address, self.ipv4_other)
 
     @override_config(nautobot_dns_models__PTR_IP_ADDRESS_MATCH_ENFORCED=False)
     def test_mismatched_ip_address_allowed_when_not_enforced(self):

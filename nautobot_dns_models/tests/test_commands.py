@@ -95,3 +95,17 @@ class LinkPTRRecordsToIPAddressesTestCase(TestCase):
         self.assertEqual(self.ptr_v6.ip_address, self.ipv6)
         self.assertIsNone(self.ptr_1.ip_address)
         self.assertIn("Summary: 1 to link, 0 ambiguous, 0 without a match, 0 unparseable.", output)
+
+    def test_apex_ptr_record_is_linked(self):
+        """A PTR record named `@` at the apex of a single-address reverse zone is linked to that address."""
+        status = Status.objects.get(name="Active")
+        namespace = Namespace.objects.get(name="Global")
+        ip_4 = IPAddress.objects.create(address="10.0.0.4/32", namespace=namespace, status=status)
+        host_zone = DNSZone.objects.create(name="4.0.0.10.in-addr.arpa")
+        ptr_apex = PTRRecord.objects.create(name="@", ptrdname="host4.example.com", zone=host_zone)
+
+        output = self._call("--commit", "--zone", host_zone.name)
+        ptr_apex.refresh_from_db()
+
+        self.assertEqual(ptr_apex.ip_address, ip_4)
+        self.assertIn("4.0.0.10.in-addr.arpa (host4.example.com) -> 10.0.0.4/32 [Global]", output)

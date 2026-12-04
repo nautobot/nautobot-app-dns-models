@@ -5,7 +5,13 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from nautobot.ipam.models import IPAddress
 
-from nautobot_dns_models.models import PTRRecord, ptr_record_fqdn, reverse_pointer_to_ip
+from nautobot_dns_models.models import PTRRecord
+from nautobot_dns_models.utils import owner_fqdn, reverse_pointer_to_ip
+
+
+def _describe(ptr_record):
+    """Return a PTR record's fully qualified name and PTRDNAME for the command output."""
+    return f"{owner_fqdn(ptr_record.name, ptr_record.zone.name)} ({ptr_record.ptrdname})"
 
 
 class Command(BaseCommand):
@@ -47,7 +53,7 @@ class Command(BaseCommand):
 
         links, ambiguous, no_match, unparseable = [], [], [], []
         for ptr_record in ptr_records:
-            fqdn = ptr_record_fqdn(ptr_record)
+            fqdn = owner_fqdn(ptr_record.name, ptr_record.zone.name)
             ip_value = reverse_pointer_to_ip(fqdn)
             if ip_value is None:
                 unparseable.append(ptr_record)
@@ -76,23 +82,20 @@ class Command(BaseCommand):
         """Write the proposed links and the records that could not be linked."""
         self.stdout.write(f"PTR records to link ({len(links)}):")
         for ptr_record, ip_address in links:
-            self.stdout.write(
-                f"  {ptr_record_fqdn(ptr_record)} ({ptr_record.ptrdname}) -> {ip_address} "
-                f"[{ip_address.parent.namespace}]"
-            )
+            self.stdout.write(f"  {_describe(ptr_record)} -> {ip_address} [{ip_address.parent.namespace}]")
 
         self.stdout.write(f"Ambiguous, multiple matching IP Addresses ({len(ambiguous)}):")
         for ptr_record, candidates in ambiguous:
             matches = ", ".join(f"{ip_address} [{ip_address.parent.namespace}]" for ip_address in candidates)
-            self.stdout.write(f"  {ptr_record_fqdn(ptr_record)} ({ptr_record.ptrdname}) -> {matches}")
+            self.stdout.write(f"  {_describe(ptr_record)} -> {matches}")
 
         self.stdout.write(f"No matching IP Address ({len(no_match)}):")
         for ptr_record, ip_value in no_match:
-            self.stdout.write(f"  {ptr_record_fqdn(ptr_record)} ({ptr_record.ptrdname}) -> {ip_value}")
+            self.stdout.write(f"  {_describe(ptr_record)} -> {ip_value}")
 
         self.stdout.write(f"Not a full reverse pointer name ({len(unparseable)}):")
         for ptr_record in unparseable:
-            self.stdout.write(f"  {ptr_record_fqdn(ptr_record)} ({ptr_record.ptrdname})")
+            self.stdout.write(f"  {_describe(ptr_record)}")
 
         self.stdout.write(
             f"Summary: {len(links)} to link, {len(ambiguous)} ambiguous, "
@@ -109,7 +112,7 @@ class Command(BaseCommand):
                     ptr_record.validated_save()
             except ValidationError as error:
                 failed += 1
-                self.stdout.write(self.style.ERROR(f"  {ptr_record_fqdn(ptr_record)}: {error}"))
+                self.stdout.write(self.style.ERROR(f"  {owner_fqdn(ptr_record.name, ptr_record.zone.name)}: {error}"))
             else:
                 linked += 1
         return linked, failed

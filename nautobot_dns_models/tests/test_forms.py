@@ -1,5 +1,6 @@
 """Tests for nautobot_dns_models Form Classes."""
 
+from constance.test import override_config
 from django.core.exceptions import ValidationError
 from django.http import QueryDict
 from django.test import TestCase
@@ -774,6 +775,7 @@ class PTRRecordFormTestCase(TestCase):
         self.assertTrue(form.is_valid())
         self.assertEqual(form.save().ip_address, self.ip_address)
 
+    @override_config(nautobot_dns_models__PTR_IP_ADDRESS_MATCH_ENFORCED=True)
     def test_specifying_mismatched_ip_address_fails(self):
         data = {
             "name": "1",
