@@ -299,6 +299,42 @@ This will safely shut down all of your running Docker containers for this projec
 !!! warning
 	If you're wanting to reset the database and configuration settings, you can use the `invoke destroy` command, but **you will lose any data stored in those containers**, so make sure that is what you want to do.
 
+### Invoke - Generate Test Data
+
+`invoke generate-test-data` runs the `generate_nautobot_dns_models_test_data` management command, which fills Nautobot with a small, coherent DNS estate for one organization, Example Corp. It uses every model in the app:
+
+| Area | What is created |
+| --- | --- |
+| DNS views | `Internal`, scoped to the internal prefixes, and `External`, for everyone else. `example.com` exists in both, with different answers (split-horizon DNS). |
+| Zones and records | Public `example.com` with name servers, web, mail (MX, SPF and DMARC), and SIP (SRV); brand alias `example.net`; lapsed, disabled `example.org`; internal `example.com` with Active Directory SRV records and a disabled record. Every record type is used. |
+| Delegation | `example.com` delegates `apps.example.com`, with an in-domain name server and its glue, and a sibling-domain name server. `apps.example.com` exists, so its parent zone is derived automatically. |
+| Reverse zones | An `in-addr.arpa` and an `ip6.arpa` zone per view. PTR records are entered by hand, except in `apps.example.com`, which creates them automatically (`auto_create_ptr`). |
+| Catalog zones | `catalog.invalid` in each view, listing the zones that view's secondary name servers serve. |
+| Registrations | `example.com`, `example.net` and `example.org` across two registrars. `example.org` has expired without auto renewal, for the **Auto Renew Domains** job to mark as Expired. |
+| Forwarding | In the `Internal` view, internet names (`.`) go to public resolvers, and `partner.example` to the partner's resolver, an IPAM IP address. |
+| Core objects | The `Example Corp` tenant, four prefixes, and the IP addresses the records and forwarders use. |
+
+Every object is validated as it is created. The command is safe to run more than once: objects that already exist are reused, not duplicated or changed. It prints one line per section:
+
+```bash
+invoke generate-test-data
+
+Tenancy and IPAM: 5 created, 0 existing
+DNS views: 2 created, 0 existing
+Zone catalog.invalid (External): 1 created, 0 existing
+Zone 2.0.192.in-addr.arpa (External): 8 created, 0 existing
+[...]
+Registrars and registrations: 6 created, 0 existing
+Forwarders and forwarding rules: 6 created, 0 existing
+
+108 object(s) created, 3 already existed (111 total). Automatically created PTR records are not counted.
+Database default populated with app data successfully!
+```
+
+To list each object instead, run the management command with `--verbosity 2`.
+
+Pass `--flush` to delete the example data before generating it again. Prefixes and IP addresses are deleted only while they still belong to the `Example Corp` tenant. Data you add to the example data, or change, is yours to clean up: if it depends on the example data, for example an IP address of your own inside an example prefix with no larger prefix to move to, the flush stops and deletes nothing.
+
 ### Real-Time Updates? How Cool!
 
 Your environment should now be fully setup, all necessary Docker containers are created and running, and you're logged into Nautobot in your web browser. Now what?
