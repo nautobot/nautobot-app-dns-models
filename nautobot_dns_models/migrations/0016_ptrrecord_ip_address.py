@@ -5,16 +5,21 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('ipam', '0055_rename_ipaddress_ip_version_host_mask_length_ipam_ipaddr_ip_vers_d82ba5_idx_and_more'),
-        ('nautobot_dns_models', '0015_dnsforwarder_dnsforwardingrule'),
+        ("ipam", "0055_rename_ipaddress_ip_version_host_mask_length_ipam_ipaddr_ip_vers_d82ba5_idx_and_more"),
+        ("nautobot_dns_models", "0015_dnsforwarder_dnsforwardingrule"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='ptrrecord',
-            name='ip_address',
-            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='ptr_records', to='ipam.ipaddress'),
+            model_name="ptrrecord",
+            name="ip_address",
+            field=models.ForeignKey(
+                blank=True,
+                null=True,
+                on_delete=django.db.models.deletion.SET_NULL,
+                related_name="ptr_records",
+                to="ipam.ipaddress",
+            ),
         ),
     ]
