@@ -1,0 +1,2 @@
+Fixed the PTR records panel on the IP Address detail page showing no PTR records. The panel now shows PTR records linked through `ip_address`, instead of matching `ptrdname` against the IP Address's reverse pointer. Run `link_ptr_records_to_ip_addresses` to link existing PTR records.
+Fixed the "add PTR record" link on the IP Address detail page pre-filling `name` and `ptrdname` with each other's values.
