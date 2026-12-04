@@ -128,7 +128,9 @@ class GenerateTestDataTestCase(TestCase):
 
     def test_flush_leaves_data_outside_the_example_tenant(self):
         Prefix.objects.create(
-            prefix="10.0.0.0/8", namespace=Namespace.objects.get(name="Global"), status=Status.objects.get(name="Active")
+            prefix="10.0.0.0/8",
+            namespace=Namespace.objects.get(name="Global"),
+            status=Status.objects.get(name="Active"),
         )
         user_ip_address = self._add_user_ip_address("10.10.9.9/32")
 
