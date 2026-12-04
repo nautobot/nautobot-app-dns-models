@@ -96,7 +96,7 @@ class NautobotDnsModelsConfig(NautobotAppConfig):
             field_type=bool,
         ),
         "PTR_IP_ADDRESS_MATCH_ENFORCED": ConstanceConfigItem(
-            default=True,
+            default=False,
             help_text="Require a PTR record's name and zone to match the reverse pointer of its linked IP Address.",
             field_type=bool,
         ),
