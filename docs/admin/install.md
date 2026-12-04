@@ -98,9 +98,9 @@ This setting controls the DNS validation level applied to zones and records:
 - **Disabled** - The DNS delegation [Data Compliance rules](../models/dnsdelegation.md#data-compliance) do not run, and no results are recorded.
 - **Enabled** - The rules run when zones, delegations and records are saved, and when the job **Run Registered Data Compliance Rules** runs. Each checked object keeps one result per rule.
 
-`PTR_IP_ADDRESS_MATCH_ENFORCED` (default: "True")
+`PTR_IP_ADDRESS_MATCH_ENFORCED` (default: "False")
 
-- **Enabled** - A PTR record linked to an IP Address must have a fully qualified name (`name` + `zone`) equal to that IP Address's reverse pointer, as defined in [RFC 1035 §3.5](https://datatracker.ietf.org/doc/html/rfc1035#section-3.5) and [RFC 3596 §2.5](https://datatracker.ietf.org/doc/html/rfc3596#section-2.5). For example, a PTR record with name `1` in zone `0.0.10.in-addr.arpa` may only be linked to `10.0.0.1`.
 - **Disabled** - A PTR record may be linked to any IP Address.
+- **Enabled** - A PTR record linked to an IP Address must have a fully qualified name (`name` + `zone`) equal to that IP Address's reverse pointer, as defined in [RFC 1035 §3.5](https://datatracker.ietf.org/doc/html/rfc1035#section-3.5) and [RFC 3596 §2.5](https://datatracker.ietf.org/doc/html/rfc3596#section-2.5). For example, a PTR record with name `1` in zone `0.0.10.in-addr.arpa` may only be linked to `10.0.0.1`.
 
 PTR records without a linked IP Address are never checked.
