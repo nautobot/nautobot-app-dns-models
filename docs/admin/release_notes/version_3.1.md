@@ -4,8 +4,9 @@ This document describes all new features and changes in the release. The format 
 
 ## Release Overview
 
-- Major features or milestones
-- Changes to compatibility with Nautobot and/or other apps, libraries etc.
+- Added support for Catalog Zones based on RFC 9432.
+- Added support for DNS delegations and forwarding features.
+- Changed PTR records to be linked to IP addresses. 
 
 <!-- towncrier release notes start -->
 
