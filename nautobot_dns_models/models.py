@@ -1002,7 +1002,7 @@ class DNSRegistration(PrimaryModel):
         """Ensure registration is not against a catalog zone."""
         super().clean()
 
-        if self.dns_zone_id and self.dns_zone.is_catalog_zone:
+        if self.dns_zone_id and self.dns_zone.is_catalog_zone:  # pylint: disable=no-member
             raise ValidationError({"dns_zone": "Catalog zones cannot be registered."})
 
 

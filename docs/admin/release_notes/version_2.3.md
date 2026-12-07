@@ -5,9 +5,15 @@ This document describes all new features and changes in the release. The format 
 ## Release Overview
 
 - Added `enabled` field in DNS Zones and every record type models with `True` as the default.
-- Changed fields to comply with RFC using 32-bit range values. 
+- Changed fields to comply with RFC using 32-bit range values.
 
 <!-- towncrier release notes start -->
+
+## [v2.3.1 (2026-12-04)](https://github.com/nautobot/nautobot-app-dns-models/releases/tag/v2.3.1)
+
+### Added
+
+- [#310](https://github.com/nautobot/nautobot-app-dns-models/issues/310) - Added the `Check DNS Zone Name Collisions` job to report DNS Zones whose names differ only by letter case.
 
 ## [v2.3.0 (2026-08-13)](https://github.com/nautobot/nautobot-app-dns-models/releases/tag/v2.3.0)
 
