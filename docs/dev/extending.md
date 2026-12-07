@@ -26,6 +26,25 @@ erDiagram
         ipam_PrefixModel prefix FK
     }
 
+    DNSForwarder {
+        charfield name UK
+        ipam_IPaddressModel ip_address FK
+        ipaddress address
+        integer port
+        textfield description
+    }
+
+    DNSForwardingRule {
+        charfield name
+        DNSView dns_view FK
+        textfield description
+    }
+
+    DNSForwardingRuleForwarderAssignment {
+        DNSForwardingRule forwarding_rule FK
+        DNSForwarder forwarder FK
+    }
+
     DNSRegistrar {
         charfield name UK
         url url
@@ -50,9 +69,19 @@ erDiagram
 
     tenancy_TenantModel {}
 
+    DNSDelegation {
+        DNSZone zone FK
+        charfield name
+        textfield description
+    }
+
     DNSZone {
         charfield name UK
+        charfield type
         DNSView dns_view FK
+        DNSZone parent FK
+        DNSZone catalog_zone FK
+        charfield member_label
         boolean enabled
         integer ttl
         charfield filename
@@ -122,16 +151,31 @@ erDiagram
     DNSRecord ||--o{ CNAMERecord: implements
     DNSRecord ||--o{ MXRecord: implements
     DNSRecord ||--o{ TXTRecord: implements
+    %% Must precede the PTRRecord implements edge, which it otherwise crosses.
+    DNSZone ||..o{ PTRRecord: "publishes member PTR (when catalog_zone is set)"
     DNSRecord ||--o{ PTRRecord: implements
+    %% Must precede the NSRecord implements edge, which it otherwise crosses.
+    DNSZone ||..o| NSRecord: "auto-creates apex NS (when type is catalog)"
     DNSRecord ||--o{ NSRecord: implements
     DNSRecord ||--o{ SRVRecord: implements
 
     DNSZone ||--o{ DNSRecord: "contains"
     DNSZone }o--|| DNSView: "belongs to"
     DNSZone }o--o| tenancy_TenantModel: "belongs to"
+    DNSZone }o--o| DNSZone: "child of (derived)"
+    DNSZone ||--o{ DNSDelegation: "contains zone cut"
+    DNSDelegation ||..o{ NSRecord: "name servers (same zone and name)"
+
+    DNSZone |o--o{ DNSZone: "catalog_zone"
+    DNSZone ||..o| TXTRecord: "auto-creates version TXT (when type is catalog)"
 
     DNSView ||--o{ DNSViewPrefixAssignment: "assigns"
     ipam_PrefixModel ||--o{ DNSViewPrefixAssignment: "assigned via"
+
+    DNSForwardingRule }o--|| DNSView: "belongs to"
+    DNSForwardingRule ||--o{ DNSForwardingRuleForwarderAssignment: "assigns"
+    DNSForwarder ||--o{ DNSForwardingRuleForwarderAssignment: "assigned via"
+    DNSForwarder }o--o| ipam_IPaddressModel: "references"
 
     DNSRegistration }o--|| DNSRegistrar: "registered with"
     DNSRegistration }o--|| DNSZone: "registers"

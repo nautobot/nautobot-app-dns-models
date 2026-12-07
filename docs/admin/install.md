@@ -90,4 +90,17 @@ This setting controls the DNS validation level applied to zones and records:
 - **Enabled** - Enforces CNAME exclusivity within a zone per [RFC 1912 §2.4](https://datatracker.ietf.org/doc/html/rfc1912#section-2.4) semantics:
     - A CNAME cannot co-exist with any other record type that has the exact same `name` in the same `zone`.
     - Conversely, a non‑CNAME record cannot co-exist where a CNAME with the exact same `name` exists in the same `zone`.
-    - Name comparison is exact. A zone‑qualified `name` such as `host.example.com` is distinct from the relative `host` under zone `example.com`. A trailing dot is ignored (e.g., `host.example.com.` is treated as `host.example.com`).
+    - A CNAME also cannot co-exist with a [DNS delegation](../models/dnsdelegation.md) of the same `name` in the same `zone`, in either order. This comparison ignores letter case.
+    - Name comparison between records is exact. A zone‑qualified `name` such as `host.example.com` is distinct from the relative `host` under zone `example.com`. A trailing dot is ignored (e.g., `host.example.com.` is treated as `host.example.com`).
+
+`DELEGATION_COMPLIANCE_ENABLED` (default: "False")
+
+- **Disabled** - The DNS delegation [Data Compliance rules](../models/dnsdelegation.md#data-compliance) do not run, and no results are recorded.
+- **Enabled** - The rules run when zones, delegations and records are saved, and when the job **Run Registered Data Compliance Rules** runs. Each checked object keeps one result per rule.
+
+`PTR_IP_ADDRESS_MATCH_ENFORCED` (default: "False")
+
+- **Disabled** - A PTR record may be linked to any IP Address.
+- **Enabled** - A PTR record linked to an IP Address must have a fully qualified name (`name` + `zone`) equal to that IP Address's reverse pointer, as defined in [RFC 1035 §3.5](https://datatracker.ietf.org/doc/html/rfc1035#section-3.5) and [RFC 3596 §2.5](https://datatracker.ietf.org/doc/html/rfc3596#section-2.5). For example, a PTR record with name `1` in zone `0.0.10.in-addr.arpa` may only be linked to `10.0.0.1`.
+
+PTR records without a linked IP Address are never checked.

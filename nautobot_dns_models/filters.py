@@ -5,11 +5,17 @@ import uuid
 import django_filters
 from django.db.models import CharField, F, Q, Value
 from django.db.models.functions import Coalesce, Concat
-from nautobot.apps.filters import NautobotFilterSet, SearchFilter, TenancyModelFilterSetMixin
+from nautobot.apps.filters import (
+    NautobotFilterSet,
+    RelatedMembershipBooleanFilter,
+    SearchFilter,
+    TenancyModelFilterSetMixin,
+)
 from nautobot.core.filters import MultiValueCharFilter, NaturalKeyOrPKMultipleChoiceFilter
 from netaddr import IPAddress as NetIPAddress
 
 from nautobot_dns_models import models
+from nautobot_dns_models.choices import DNSZoneTypeChoices
 
 EXPIRATION_DATE_INPUT_FORMATS = ("%Y-%m-%d",)
 
@@ -89,6 +95,13 @@ class DNSRegistrationFilterSet(NautobotFilterSet):
         }
     )
 
+    dns_zone = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=models.DNSZone.objects.all(),
+        query_params={"type__n": DNSZoneTypeChoices.TYPE_CATALOG},
+        to_field_name="name",
+        label="Zone (name or ID)",
+    )
+
     class Meta:
         """Meta attributes for filter."""
 
@@ -107,11 +120,68 @@ class DNSZoneFilterSet(TenancyModelFilterSetMixin, NautobotFilterSet):
             "soa_rname": "icontains",
         }
     )
+    parent = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=models.DNSZone.objects.all(),
+        to_field_name="name",
+        label="Parent zone (name or ID)",
+    )
+    has_parent = RelatedMembershipBooleanFilter(field_name="parent", label="Has parent zone")
+    has_children = RelatedMembershipBooleanFilter(field_name="children", label="Has child zones")
+    catalog_zone = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=models.DNSZone.objects.all(),
+        query_params={"type": DNSZoneTypeChoices.TYPE_CATALOG},
+        to_field_name="name",
+        label="Catalog zone (name or ID)",
+    )
+    is_catalog_member = RelatedMembershipBooleanFilter(
+        field_name="catalog_zone",
+        label="Is a catalog member",
+    )
+    has_members = RelatedMembershipBooleanFilter(
+        field_name="members",
+        label="Has members",
+    )
+    can_change = django_filters.BooleanFilter(method="_can_change", label="User can change this zone")
 
     class Meta:
         """Meta attributes for filter."""
 
         model = models.DNSZone
+        fields = "__all__"
+
+    def _can_change(self, queryset, name, value):  # pylint: disable=unused-argument
+        """Keep the zones the requesting user may change, or with `False` those they may not."""
+        user = getattr(self.request, "user", None)
+        if user is None:
+            return queryset.none() if value else queryset
+
+        changeable = queryset.restrict(user, "change")
+        if value:
+            return changeable
+
+        return queryset.exclude(pk__in=changeable.values("pk"))
+
+
+class DNSDelegationFilterSet(NautobotFilterSet):
+    """Filter for DNSDelegation."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "name": "icontains",
+            "zone__name": "icontains",
+            "description": "icontains",
+        }
+    )
+    zone = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=models.DNSZone.objects.all(),
+        to_field_name="name",
+        label="Zone (name or ID)",
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DNSDelegation
         fields = "__all__"
 
 
@@ -171,12 +241,14 @@ def ip_address_preprocessor(value):
     return value
 
 
-def search_address_record(queryset, name, value):  # pylint: disable=unused-argument
-    """Search A/AAAA records by name, zone, full FQDN, or IP address."""
+def search_address_record(queryset, name, value, extra_query=None):  # pylint: disable=unused-argument
+    """Search A/AAAA/PTR records by name, zone, full FQDN, or IP address."""
     queryset = queryset.annotate(
         fqdn=Concat("name", Value("."), "zone__name", output_field=CharField()),
     )
     query = Q(name__icontains=value) | Q(zone__name__icontains=value) | Q(fqdn__icontains=value)
+    if extra_query is not None:
+        query |= extra_query
 
     try:
         uuid.UUID(value)
@@ -193,6 +265,11 @@ def search_address_record(queryset, name, value):  # pylint: disable=unused-argu
         query |= Q(ip_address__host__net_host=ip_value)
 
     return queryset.filter(query).distinct()
+
+
+def search_ptr_record(queryset, name, value):
+    """Search PTR records by name, zone, full FQDN, PTRDNAME, or IP address."""
+    return search_address_record(queryset, name, value, extra_query=Q(ptrdname__icontains=value))
 
 
 class ARecordFilterSet(DNSRecordFilterSet):
@@ -276,13 +353,7 @@ class TXTRecordFilterSet(DNSRecordFilterSet):
 class PTRRecordFilterSet(DNSRecordFilterSet):
     """Filter for PTRRecord."""
 
-    q = SearchFilter(
-        filter_predicates={
-            "name": "icontains",
-            "zone__name": "icontains",
-            "ptrdname": "icontains",
-        }
-    )
+    q = django_filters.CharFilter(method=search_ptr_record, label="Search")
 
     class Meta:
         """Meta attributes for filter."""
@@ -306,4 +377,79 @@ class SRVRecordFilterSet(DNSRecordFilterSet):
         """Meta attributes for filter."""
 
         model = models.SRVRecord
+        fields = "__all__"
+
+
+def search_forwarder(queryset, name, value):  # pylint: disable=unused-argument
+    """Search forwarders by name, description, literal address, or IPAM IP address."""
+    query = Q(name__icontains=value) | Q(description__icontains=value) | Q(address__icontains=value)
+
+    try:
+        ip_value = ip_address_preprocessor(value)
+    except ValueError:
+        pass
+    else:
+        query |= Q(ip_address__host__net_host=ip_value)
+
+    return queryset.filter(query)
+
+
+class DNSForwarderFilterSet(NautobotFilterSet):
+    """Filter for DNSForwarder."""
+
+    q = django_filters.CharFilter(method=search_forwarder, label="Search")
+    forwarding_rules = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=models.DNSForwardingRule.objects.all(),
+        to_field_name="name",
+        label="Forwarding rule (name or ID)",
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DNSForwarder
+        fields = "__all__"
+
+
+class DNSForwardingRuleFilterSet(NautobotFilterSet):
+    """Filter for DNSForwardingRule."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "name": "icontains",
+            "description": "icontains",
+        }
+    )
+    dns_view = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=models.DNSView.objects.all(),
+        to_field_name="name",
+        label="View (name or ID)",
+    )
+    forwarders = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=models.DNSForwarder.objects.all(),
+        to_field_name="name",
+        label="Forwarder (name or ID)",
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DNSForwardingRule
+        fields = "__all__"
+
+
+class DNSForwardingRuleForwarderAssignmentFilterSet(NautobotFilterSet):
+    """Filter for DNSForwardingRuleForwarderAssignment."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "forwarding_rule__name": "icontains",
+            "forwarder__name": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.DNSForwardingRuleForwarderAssignment
         fields = "__all__"

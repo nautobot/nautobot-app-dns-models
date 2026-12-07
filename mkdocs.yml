@@ -112,10 +112,12 @@ nav:
       - App Overview: "user/app_overview.md"
       - Getting Started: "user/app_getting_started.md"
       - Using the App: "user/app_use_cases.md"
+      - Catalog Zones: "user/catalog_zones.md"
       - Frequently Asked Questions: "user/faq.md"
       - External Interactions: "user/external_interactions.md"
       - Data Models:
           - DNS Zone: "models/dnszone.md"
+          - DNS Delegation: "models/dnsdelegation.md"
           - DNS Registrar: "models/dnsregistrar.md"
           - DNS Registration: "models/dnsregistration.md"
           - DNS View: "models/dnsview.md"
@@ -129,6 +131,9 @@ nav:
           - SRV Record: "models/srvrecord.md"
           - TXT Record: "models/txtrecord.md"
           - DNS View Prefix Assignment: "models/dnsviewprefixassignment.md"
+          - DNS Forwarding Rule: "models/dnsforwardingrule.md"
+          - DNS Forwarder: "models/dnsforwarder.md"
+          - DNS Forwarding Rule Forwarder Assignment: "models/dnsforwardingruleforwarderassignment.md"
   - Administrator Guide:
       - Install and Configure: "admin/install.md"
       - Upgrade: "admin/upgrade.md"
@@ -136,6 +141,7 @@ nav:
       - Compatibility Matrix: "admin/compatibility_matrix.md"
       - Release Notes:
           - "admin/release_notes/index.md"
+          - v3.1: "admin/release_notes/version_3.1.md"
           - v3.0: "admin/release_notes/version_3.0.md"
           - v2.3: "admin/release_notes/version_2.3.md"
           - v2.2: "admin/release_notes/version_2.2.md"

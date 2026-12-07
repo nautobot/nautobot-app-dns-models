@@ -2,6 +2,7 @@
 
 from importlib import metadata
 
+from django.conf import settings as django_settings
 from nautobot.apps import ConstanceConfigItem, NautobotAppConfig
 
 __version__ = metadata.version(__name__)
@@ -61,6 +62,9 @@ class NautobotDnsModelsConfig(NautobotAppConfig):
         "DNSRegistrar",
         "DNSRegistration",
         "DNSZone",
+        "DNSDelegation",
+        "DNSForwarder",
+        "DNSForwardingRule",
         "ARecord",
         "AAAARecord",
         "PTRRecord",
@@ -91,7 +95,29 @@ class NautobotDnsModelsConfig(NautobotAppConfig):
             help_text="Enforce CNAME exclusivity",
             field_type=bool,
         ),
+        "PTR_IP_ADDRESS_MATCH_ENFORCED": ConstanceConfigItem(
+            default=False,
+            help_text="Require a PTR record's name and zone to match the reverse pointer of its linked IP Address.",
+            field_type=bool,
+        ),
+        "DELEGATION_COMPLIANCE_ENABLED": ConstanceConfigItem(
+            default=False,
+            help_text="Record DNS delegation Data Compliance results when zones, delegations and records are saved.",
+            field_type=bool,
+        ),
     }
+
+    def ready(self):
+        """Connect the app's signal handlers and name the app's OpenAPI choice enums."""
+        super().ready()
+        # Deferred for app-registry timing: `signals` imports `models`, which cannot load while this module is
+        # imported during settings setup.
+        from nautobot_dns_models import signals  # noqa: F401  pylint: disable=import-outside-toplevel,unused-import
+
+        # Quells drf_spectacular.W001 enum naming warning.
+        django_settings.SPECTACULAR_SETTINGS["ENUM_NAME_OVERRIDES"]["DNSZoneTypeChoices"] = (
+            "nautobot_dns_models.choices.DNSZoneTypeChoices"
+        )
 
 
 config = NautobotDnsModelsConfig  # pylint:disable=invalid-name

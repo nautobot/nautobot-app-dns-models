@@ -1,17 +1,25 @@
 """Test DNSZone Filter."""
+# pylint: disable=too-many-lines
 
 from datetime import date
+from types import SimpleNamespace
 
+from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from nautobot.apps.testing import FilterTestCases, TestCase
 from nautobot.extras.models.statuses import Status
 from nautobot.ipam.models import IPAddress, Namespace, Prefix
 from nautobot.tenancy.models import Tenant, TenantGroup
+from nautobot.users.models import ObjectPermission
 
+from nautobot_dns_models.choices import DNSZoneTypeChoices
 from nautobot_dns_models.filters import (
     AAAARecordFilterSet,
     ARecordFilterSet,
     CNAMERecordFilterSet,
+    DNSDelegationFilterSet,
+    DNSForwarderFilterSet,
+    DNSForwardingRuleFilterSet,
     DNSRegistrarFilterSet,
     DNSRegistrationFilterSet,
     DNSViewFilterSet,
@@ -27,6 +35,9 @@ from nautobot_dns_models.models import (
     AAAARecord,
     ARecord,
     CNAMERecord,
+    DNSDelegation,
+    DNSForwarder,
+    DNSForwardingRule,
     DNSRegistrar,
     DNSRegistration,
     DNSView,
@@ -38,6 +49,8 @@ from nautobot_dns_models.models import (
     SRVRecord,
     TXTRecord,
 )
+
+User = get_user_model()
 
 
 class DNSViewFilterTestCase(FilterTestCases.FilterTestCase):
@@ -300,7 +313,9 @@ class DNSRegistrationFilterTestCase(FilterTestCases.FilterTestCase):
 class DNSZoneFilterTestCase(FilterTestCases.FilterTestCase, FilterTestCases.TenancyFilterTestCaseMixin):
     """DNSZone Filter Test Case."""
 
-    queryset = DNSZone.objects.all()
+    # Ordered because `DNSZone` has no default ordering, and core's generic boolean filter test
+    # compares a result of more than one zone as an ordered list.
+    queryset = DNSZone.objects.order_by("name")
     filterset = DNSZoneFilterSet
     tenancy_related_name = "dns_zones"
 
@@ -366,6 +381,23 @@ class DNSZoneFilterTestCase(FilterTestCases.FilterTestCase, FilterTestCases.Tena
             soa_expire=1209200,
             soa_minimum=7200,
         )
+        cls.parent_zone = DNSZone.objects.create(name="example.com", filename="example.conf")
+        cls.child_zone = DNSZone.objects.create(name="apps.example.com", filename="apps.conf")
+        # Named so it stays out of the "Test"/"zone" search assertions below.
+        cls.catalog_zone = DNSZone.objects.create(
+            name="Catalog One",
+            filename="catalog1.conf",
+            type=DNSZoneTypeChoices.TYPE_CATALOG,
+            tenant=cls.tenant2,
+            description="Catalog one",
+            soa_mname="ns1.catalog.example",
+            soa_rname="admin.catalog.example",
+        )
+        # Core's generic boolean filter tests need `is_catalog_member` and `has_members` to match
+        # some zones and not others.
+        cls.member_zone = DNSZone.objects.get(name="Test One")
+        cls.member_zone.catalog_zone = cls.catalog_zone
+        cls.member_zone.validated_save()
 
     def test_single_name(self):
         """Test using Q search with name of DNSZone."""
@@ -382,6 +414,26 @@ class DNSZoneFilterTestCase(FilterTestCases.FilterTestCase, FilterTestCases.Tena
         params = {"name": "wrong-name"}
         self.assertEqual(self.filterset(params, self.queryset).qs.count(), 0)
 
+    def test_zone_type(self):
+        """The type filter returns only zones of the given type.
+
+        `type` is not covered by `generic_filter_tests` because those require at least three
+        distinct values and only two zone types exist.
+        """
+        for zone_type in (DNSZoneTypeChoices.TYPE_CATALOG, DNSZoneTypeChoices.TYPE_PRIMARY):
+            with self.subTest(type=zone_type):
+                self.assertQuerySetEqualAndNotEmpty(
+                    self.filterset({"type": [zone_type]}, self.queryset).qs, self.queryset.filter(type=zone_type)
+                )
+
+    def test_catalog_zone(self):
+        """The catalog zone filter accepts the catalog zone's name or ID."""
+        for value in (self.catalog_zone.name, str(self.catalog_zone.pk)):
+            with self.subTest(value=value):
+                self.assertQuerySetEqual(
+                    self.filterset({"catalog_zone": [value]}, self.queryset).qs, [self.member_zone]
+                )
+
     def test_search(self):
         """Test filtering by Q search value."""
         self.assertEqual(self.filterset({"q": "Test One"}, self.queryset).qs.count(), 1)
@@ -391,8 +443,71 @@ class DNSZoneFilterTestCase(FilterTestCases.FilterTestCase, FilterTestCases.Tena
 
     def test_enabled_filter(self):
         """enabled filter should match only zones with the given enabled value."""
-        self.assertEqual(self.filterset({"enabled": "true"}, self.queryset).qs.count(), 2)
+        self.assertEqual(self.filterset({"enabled": "true"}, self.queryset).qs.count(), 5)
         self.assertEqual(self.filterset({"enabled": "false"}, self.queryset).qs.count(), 1)
+
+    def test_hierarchy_filters(self):
+        """parent, has_parent and has_children should follow the derived zone hierarchy."""
+        for value in ("example.com", self.parent_zone.pk):
+            with self.subTest(parent=value):
+                self.assertQuerySetEqual(self.filterset({"parent": [value]}, self.queryset).qs, [self.child_zone])
+        self.assertQuerySetEqual(self.filterset({"has_parent": True}, self.queryset).qs, [self.child_zone])
+        self.assertQuerySetEqual(self.filterset({"has_children": True}, self.queryset).qs, [self.parent_zone])
+
+    def test_can_change(self):
+        """The can_change filter splits the zones by whether the requesting user may change them."""
+        user = User.objects.create_user(username="zone-filter-user")
+        permission = ObjectPermission.objects.create(
+            name="change the catalog", actions=["change"], constraints={"pk": str(self.catalog_zone.pk)}
+        )
+        permission.object_types.set([ContentType.objects.get_for_model(DNSZone)])
+        permission.users.add(user)
+        request = SimpleNamespace(user=user)
+
+        self.assertQuerySetEqual(
+            self.filterset({"can_change": True}, self.queryset, request=request).qs, [self.catalog_zone]
+        )
+        self.assertQuerySetEqualAndNotEmpty(
+            self.filterset({"can_change": False}, self.queryset, request=request).qs,
+            self.queryset.exclude(pk=self.catalog_zone.pk),
+        )
+
+    def test_can_change_without_a_user(self):
+        """Without a requesting user, can_change matches no zone, and its negation every zone."""
+        self.assertFalse(self.filterset({"can_change": True}, self.queryset).qs.exists())
+        self.assertQuerySetEqualAndNotEmpty(self.filterset({"can_change": False}, self.queryset).qs, self.queryset)
+
+
+class DNSDelegationFilterTestCase(FilterTestCases.FilterTestCase):
+    """DNSDelegation Filter Test Case."""
+
+    queryset = DNSDelegation.objects.all()
+    filterset = DNSDelegationFilterSet
+
+    generic_filter_tests = (
+        ("id",),
+        ("created",),
+        ("last_updated",),
+        ("name",),
+        ("description",),
+        ("zone", "zone__id"),
+        ("zone", "zone__name"),
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        """Setup test data for DNSDelegation Model."""
+        example = DNSZone.objects.create(name="example.com")
+        DNSDelegation.objects.create(zone=example, name="apps", description="Applications")
+        DNSDelegation.objects.create(zone=example, name="mail", description="Mail")
+        DNSDelegation.objects.create(zone=DNSZone.objects.create(name="example.net"), name="lab", description="Lab")
+        DNSDelegation.objects.create(zone=DNSZone.objects.create(name="example.org"), name="dev", description="Dev")
+
+    def test_search(self):
+        self.assertQuerySetEqual(
+            self.filterset({"q": "example.net"}, self.queryset).qs, DNSDelegation.objects.filter(name="lab")
+        )
+        self.assertEqual(self.filterset({"q": "example.com"}, self.queryset).qs.count(), 2)
 
 
 class NSRecordFilterTestCase(TestCase):
@@ -801,8 +916,20 @@ class PTRRecordFilterTestCase(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.zone = DNSZone.objects.create(name="example.com")
-        PTRRecord.objects.create(name="ptr-record-01", ptrdname="ptr-record-01", zone=cls.zone)
-        PTRRecord.objects.create(name="ptr-record-02", ptrdname="ptr-record-02", zone=cls.zone)
+        status = Status.objects.get(name="Active")
+        namespace = Namespace.objects.get(name="Global")
+        Prefix.objects.create(prefix="10.0.0.0/24", namespace=namespace, type="Pool", status=status)
+        cls.ip_addresses = (
+            IPAddress.objects.create(address="10.0.0.1/32", namespace=namespace, status=status),
+            IPAddress.objects.create(address="10.0.0.2/32", namespace=namespace, status=status),
+            IPAddress.objects.create(address="10.0.0.3/32", namespace=namespace, status=status),
+        )
+        PTRRecord.objects.create(
+            name="ptr-record-01", ptrdname="ptr-record-01", zone=cls.zone, ip_address=cls.ip_addresses[0]
+        )
+        PTRRecord.objects.create(
+            name="ptr-record-02", ptrdname="ptr-record-02", zone=cls.zone, ip_address=cls.ip_addresses[1]
+        )
 
     def test_single_name(self):
         """Test filter with name of PTRRecord."""
@@ -837,11 +964,29 @@ class PTRRecordFilterTestCase(TestCase):
         params = {"zone": [self.zone]}
         self.assertEqual(self.filterset(params, self.queryset).qs.count(), 2)
 
+    def test_ipaddress(self):
+        """Test filter with IP address of PTRRecord."""
+        params = {"ip_address": [self.ip_addresses[0]]}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 1)
+
+    def test_ipaddress_multiple(self):
+        """Test filter with multiple IP addresses of PTRRecord."""
+        params = {"ip_address": [self.ip_addresses[0], self.ip_addresses[1]]}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 2)
+
+    def test_ipaddress_unlinked(self):
+        """Test filter with an IP address that has no PTRRecord."""
+        params = {"ip_address": [self.ip_addresses[2]]}
+        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 0)
+
     def test_search(self):
         """Test filtering by Q search value."""
         self.assertEqual(self.filterset({"q": "ptr-record-01"}, self.queryset).qs.count(), 1)
         self.assertEqual(self.filterset({"q": "ptr-record"}, self.queryset).qs.count(), 2)
         self.assertEqual(self.filterset({"q": "example.com"}, self.queryset).qs.count(), 2)
+        self.assertEqual(self.filterset({"q": self.ip_addresses[0].host}, self.queryset).qs.count(), 1)
+        # Full FQDN (record name + zone name) should match the single record.
+        self.assertEqual(self.filterset({"q": "ptr-record-01.example.com"}, self.queryset).qs.count(), 1)
 
 
 class SRVRecordFilterTestCase(TestCase):
@@ -943,3 +1088,81 @@ class SRVRecordFilterTestCase(TestCase):
         self.assertEqual(self.filterset({"q": "_sip._tcp"}, self.queryset).qs.count(), 2)
         self.assertEqual(self.filterset({"q": "sip2"}, self.queryset).qs.count(), 1)
         self.assertEqual(self.filterset({"q": "example.com"}, self.queryset).qs.count(), 3)
+
+
+class DNSForwarderFilterTestCase(FilterTestCases.FilterTestCase):
+    """DNSForwarder Filter Test Case."""
+
+    queryset = DNSForwarder.objects.all()
+    filterset = DNSForwarderFilterSet
+
+    generic_filter_tests = (
+        ("id",),
+        ("name",),
+        ("description",),
+        ("port",),
+        ("ip_address", "ip_address__id"),
+        ("forwarding_rules", "forwarding_rules__id"),
+        ("forwarding_rules", "forwarding_rules__name"),
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        status = Status.objects.get(name="Active")
+        namespace = Namespace.objects.get(name="Global")
+        Prefix.objects.create(prefix="192.0.2.0/24", namespace=namespace, type="Pool", status=status)
+        forwarders = []
+        for index, port in ((1, 53), (2, 853), (3, 5353)):
+            ip_address = IPAddress.objects.create(address=f"192.0.2.{index}/32", namespace=namespace, status=status)
+            forwarders.append(
+                DNSForwarder.objects.create(
+                    name=f"Resolver {index}", ip_address=ip_address, port=port, description=f"Desc {index}"
+                )
+            )
+        DNSForwarder.objects.create(name="Quad9", address="9.9.9.9", description="Public")
+        for index, forwarder in enumerate(forwarders, start=1):
+            DNSForwardingRule.objects.create(name=f"zone{index}.example.com").forwarders.add(forwarder)
+
+    def test_search(self):
+        self.assertQuerySetEqual(
+            self.filterset({"q": "9.9.9"}, self.queryset).qs, [DNSForwarder.objects.get(name="Quad9")]
+        )
+        self.assertEqual(self.filterset({"q": "Resolver"}, self.queryset).qs.count(), 3)
+
+    def test_search_matches_the_ipam_address(self):
+        self.assertQuerySetEqual(
+            self.filterset({"q": "192.0.2.2"}, self.queryset).qs, [DNSForwarder.objects.get(name="Resolver 2")]
+        )
+
+
+class DNSForwardingRuleFilterTestCase(FilterTestCases.FilterTestCase):
+    """DNSForwardingRule Filter Test Case."""
+
+    queryset = DNSForwardingRule.objects.all()
+    filterset = DNSForwardingRuleFilterSet
+
+    generic_filter_tests = (
+        ("id",),
+        ("name",),
+        ("description",),
+        ("dns_view", "dns_view__id"),
+        ("dns_view", "dns_view__name"),
+        ("forwarders", "forwarders__id"),
+        ("forwarders", "forwarders__name"),
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        views = [DNSView.objects.create(name=f"View {index}") for index in range(1, 4)]
+        forwarders = [
+            DNSForwarder.objects.create(name=f"Resolver {index}", address=f"192.0.2.{index}") for index in range(1, 4)
+        ]
+        for index, (dns_view, forwarder) in enumerate(zip(views, forwarders), start=1):
+            rule = DNSForwardingRule.objects.create(
+                name=f"zone{index}.example.com", dns_view=dns_view, description=f"Desc {index}"
+            )
+            rule.forwarders.add(forwarder)
+        DNSForwardingRule.objects.create(name=".", dns_view=views[0])
+
+    def test_search(self):
+        self.assertEqual(self.filterset({"q": "zone"}, self.queryset).qs.count(), 3)
