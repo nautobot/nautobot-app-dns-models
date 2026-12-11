@@ -885,7 +885,13 @@ class NSRecordUIViewSet(views.NautobotUIViewSet):
     table_class = NSRecordTable
     object_detail_content = ObjectDetailContent(
         panels=[
-            ObjectFieldsPanel(weight=100, section=SectionChoices.LEFT_HALF, fields="__all__", additional_fields=["ttl"])
+            ObjectFieldsPanel(
+                weight=100,
+                section=SectionChoices.LEFT_HALF,
+                fields="__all__",
+                additional_fields=["ttl"],
+                key_transforms={"ttl": "TTL"},
+            )
         ],
     )
 
@@ -903,7 +909,13 @@ class ARecordUIViewSet(views.NautobotUIViewSet):
     table_class = ARecordTable
     object_detail_content = ObjectDetailContent(
         panels=[
-            ObjectFieldsPanel(weight=100, section=SectionChoices.LEFT_HALF, fields="__all__", additional_fields=["ttl"])
+            ObjectFieldsPanel(
+                weight=100,
+                section=SectionChoices.LEFT_HALF,
+                fields="__all__",
+                additional_fields=["ttl"],
+                key_transforms={"ttl": "TTL"},
+            )
         ]
     )
 
@@ -921,7 +933,13 @@ class AAAARecordUIViewSet(views.NautobotUIViewSet):
     table_class = AAAARecordTable
     object_detail_content = ObjectDetailContent(
         panels=[
-            ObjectFieldsPanel(weight=100, section=SectionChoices.LEFT_HALF, fields="__all__", additional_fields=["ttl"])
+            ObjectFieldsPanel(
+                weight=100,
+                section=SectionChoices.LEFT_HALF,
+                fields="__all__",
+                additional_fields=["ttl"],
+                key_transforms={"ttl": "TTL"},
+            )
         ]
     )
 
@@ -939,7 +957,13 @@ class CNAMERecordUIViewSet(views.NautobotUIViewSet):
     table_class = CNAMERecordTable
     object_detail_content = ObjectDetailContent(
         panels=[
-            ObjectFieldsPanel(weight=100, section=SectionChoices.LEFT_HALF, fields="__all__", additional_fields=["ttl"])
+            ObjectFieldsPanel(
+                weight=100,
+                section=SectionChoices.LEFT_HALF,
+                fields="__all__",
+                additional_fields=["ttl"],
+                key_transforms={"ttl": "TTL"},
+            )
         ]
     )
 
@@ -957,7 +981,13 @@ class MXRecordUIViewSet(views.NautobotUIViewSet):
     table_class = MXRecordTable
     object_detail_content = ObjectDetailContent(
         panels=[
-            ObjectFieldsPanel(weight=100, section=SectionChoices.LEFT_HALF, fields="__all__", additional_fields=["ttl"])
+            ObjectFieldsPanel(
+                weight=100,
+                section=SectionChoices.LEFT_HALF,
+                fields="__all__",
+                additional_fields=["ttl"],
+                key_transforms={"ttl": "TTL"},
+            )
         ]
     )
 
@@ -975,7 +1005,13 @@ class TXTRecordUIViewSet(views.NautobotUIViewSet):
     table_class = TXTRecordTable
     object_detail_content = ObjectDetailContent(
         panels=[
-            ObjectFieldsPanel(weight=100, section=SectionChoices.LEFT_HALF, fields="__all__", additional_fields=["ttl"])
+            ObjectFieldsPanel(
+                weight=100,
+                section=SectionChoices.LEFT_HALF,
+                fields="__all__",
+                additional_fields=["ttl"],
+                key_transforms={"ttl": "TTL"},
+            )
         ]
     )
 
@@ -993,7 +1029,13 @@ class PTRRecordUIViewSet(views.NautobotUIViewSet):
     table_class = PTRRecordTable
     object_detail_content = ObjectDetailContent(
         panels=[
-            ObjectFieldsPanel(weight=100, section=SectionChoices.LEFT_HALF, fields="__all__", additional_fields=["ttl"])
+            ObjectFieldsPanel(
+                weight=100,
+                section=SectionChoices.LEFT_HALF,
+                fields="__all__",
+                additional_fields=["ttl"],
+                key_transforms={"ttl": "TTL"},
+            )
         ]
     )
 
@@ -1011,7 +1053,13 @@ class SRVRecordUIViewSet(views.NautobotUIViewSet):
     table_class = SRVRecordTable
     object_detail_content = ObjectDetailContent(
         panels=[
-            ObjectFieldsPanel(weight=100, section=SectionChoices.LEFT_HALF, fields="__all__", additional_fields=["ttl"])
+            ObjectFieldsPanel(
+                weight=100,
+                section=SectionChoices.LEFT_HALF,
+                fields="__all__",
+                additional_fields=["ttl"],
+                key_transforms={"ttl": "TTL"},
+            )
         ]
     )
 
